@@ -6,7 +6,7 @@ What is described here are high level APIs.  These are intended for end users.  
 
 These APIs are based around two use case.  The first is the Process Variable (PV) concept as it was always existed in the EPICS world.  A common data value observed via subscription by multiple clients.  All clients see the same value, and treated as indistinguishable from each other for the purposes of the Get and Monitor operations.  For the purposes of the following discussion, this will be referred to as a Shared State PV.
 
-[I'm trying to having 'class PV' which so many other libraries also have]
+[I'm trying not to having 'class PV' which so many other libraries also have]
 
 This case allows for some restrictions.
 
