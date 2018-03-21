@@ -96,6 +96,7 @@ class SharedPV(object):
         """User code implements this method to handle each RPC request.
 
            Technically similar to put().  All fields are 'changed' (changed mask can be ignored).
+        """
 
 class Operation(object):
     peer=None # cf. Provider.makePV
