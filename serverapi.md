@@ -143,6 +143,9 @@ class Operation(object):
 StreamPV is an alternative to SharedPV.
 Handling of rpc() is identical.
 
+A stream represents a sequence of Values sent from this server to a single client.
+The Stream watermark and Handler.wakeup() allows the server to respond to the
+rate at which the client consumes these Values.
 
 ```py
 
@@ -171,23 +174,32 @@ def Stream(object):
     empty = bool()
     # Does FIFO have all entries filled
     full = bool()
-    # Percentage of FIFO which is filled (in range [0, 100.0) ).
+    # Percentage of FIFO which is filled.
     level = float()
 
-    def __init__(self, deffifo=4, maxfifo=4, watermark=0):
+    def __init__(self, deffifo=4, maxfifo=4, watermark=None):
         """
            The size of the subscriber FIFO is determined by deffifo, maxfifo, and
            the client requested FIFO size (if provided).  (4 is a placeholder)
 
+           User code may "over-fill" the FIFO such that self.level > 100.0.
+           This is a convenience to allow user code to avoid the extra state tracking of
+           eg. a value extracted from an internal data source when the FIFO was full.
+
            'watermark' gives a percentage (in range [0, 100.0) ) of in the FIFO size.
-           When the number of filled entries in the FIFO falls below 'watermark' (aka. self.level < watermark)
+           When the number of filled entries in the FIFO falls to 'watermark' (aka. self.level <= watermark)
            then the Handler.wakeup() is called.
-           Note that Handler.wakeup() will not be called again until FIFO has arisen to 'watermark'
-           (aka. self.level >= watermark).
+           Note that Handler.wakeup() will not be called again until FIFO has risen above 'watermark'
+           (aka. self.level > watermark).
+
+           watermark=0 gives notification when the FIFO becomes empty.
+
+           watermark=None will use an implementation defined default.  Currently 50.0 %.
         """
 
-    def post(self, val=None):
-        """Send another Value.
+    def push(self, val=None):
+        """Add another Value to FIFO.
+           Returns True if FIFO not full (```self.level < 100.0```) after adding.
         """
     def done(self):
         """Indicate completion to client.
@@ -203,3 +215,33 @@ def Stream(object):
 ```
 
 The Operation and Stream objects will complate w/ error and log a warning if they are GC'd before Operation.done() or Stream.done() is called.
+
+
+### p4p.server.thread
+
+The methods SharedPV.put(), SharedPV.rpc(), Handler.rpc(), and Handler.stream() will
+be called from a worker thread on which blocking calls may be made.
+
+The Completion and Stream objects will have an additional member which is a 'threading.Event' which may be used
+to wait for a watermark, timeout, or cancellation events.
+
+If Handler.stream() returns an iterator, then this will be iterated and the result given to Operation.push().
+
+### p4p.server.cothread
+
+The methods SharedPV.put(), SharedPV.rpc(), Handler.rpc(), and Handler.stream() will
+be called from a cothread on which may yield to the cothread scheduler.
+
+The Completion and Stream objects will have an additional member which is a 'cothread.Event' which may be used
+to wait for a watermark, timeout, or cancellation events.
+
+If Handler.stream() returns an iterator, then this will be iterated and the result given to Operation.push().
+
+### p4p.server.asyncio
+
+The methods SharedPV.put(), SharedPV.rpc(), Handler.rpc(), and Handler.stream() are
+treated as coroutines and may 'yield from'.
+'yield from' will throw an exception on client cancellation or disconnection.
+
+If Handler.stream() returns an iterator, then this will be iterated and the result given to Operation.push().
+TODO: distinguish between coroutine and plain iterator?
