@@ -27,11 +27,25 @@ This case allows for some restrictions.
 
 ## Modules
 
-The following describes the "raw" interface which is entirely callback based.
-In addition, convenience wrappers will be provided to handle put/rpc work in
-either an OS worker thread pool, DLS cothread or asyncio coroutine.
+### p4p.server
+
+```py
+def installProvider(name, prov):
+    pass
+def removeProvider(name):
+    pass
+def Server(object):
+    def __init__(self, providers=[...]):
+        """Create and start a server with the given list of Providers.
+           Providers may be given by the name string given to installProvider()
+           or a Provider instance may be passed directly.
+        """
+```
 
 ### p4p.server.raw
+
+The following describes the "raw" (callback based) API.
+None of the following methods (implementation or user) should block (wait) for any operation to complete.
 
 The entry point from the core server code is the Provider interface to be implemented
 by user code.
@@ -49,6 +63,8 @@ class Provider(object):
            (peer is a placeholder which will eventually provide access to peer host:port and auth. info)
         """
         raise NotImplementedError()
+
+
 ```
 
 The SharedPV class holds a list of subscribers, and optionally a cache of the last Value post()'d
@@ -214,15 +230,27 @@ def Stream(object):
 
 ```
 
-The Operation and Stream objects will complate w/ error and log a warning if they are GC'd before Operation.done() or Stream.done() is called.
+The Operation and Stream objects will complete w/ error and log a warning if they are GC'd before Operation.done() or Stream.done() is called.
 
+### Concurrent convenience APIs
+
+The goal of the ```.thread```, ```.cothread```, and ```.asyncio``` APIs is to provide
+a facility for automatically running data production/modification work without the
+boilerplate (and potential bugs) of callback driven ```.raw``` API.
+
+However, these wrappers will be implemented in terms of ```.raw``` so that raw *PV
+instances can be returned by any of the convenience API Providers.  However,
+it will not be possible to mix, eg. threading and cothread within on Provider.
+
+Each of these modules provides the same set of classes ```.raw```.
 
 ### p4p.server.thread
 
 The methods SharedPV.put(), SharedPV.rpc(), Handler.rpc(), and Handler.stream() will
 be called from a worker thread on which blocking calls may be made.
 
-The Completion and Stream objects will have an additional member which is a 'threading.Event' which may be used
+Instead of implementing and returning a Handler object,
+Completion and Stream objects will have an additional member which is a 'threading.Event' which may be used
 to wait for a watermark, timeout, or cancellation events.
 
 If Handler.stream() returns an iterator, then this will be iterated and the result given to Operation.push().
@@ -230,18 +258,20 @@ If Handler.stream() returns an iterator, then this will be iterated and the resu
 ### p4p.server.cothread
 
 The methods SharedPV.put(), SharedPV.rpc(), Handler.rpc(), and Handler.stream() will
-be called from a cothread on which may yield to the cothread scheduler.
+be called from a cothread which may yield to the cothread scheduler.
 
 The Completion and Stream objects will have an additional member which is a 'cothread.Event' which may be used
-to wait for a watermark, timeout, or cancellation events.
+to wait for watermark or cancellation events.
 
-If Handler.stream() returns an iterator, then this will be iterated and the result given to Operation.push().
+If StreamPV.stream() returns an iterator, then a worker thread will iterate it and the results passed to Operation.push().
 
 ### p4p.server.asyncio
 
 The methods SharedPV.put(), SharedPV.rpc(), Handler.rpc(), and Handler.stream() are
 treated as coroutines and may 'yield from'.
 'yield from' will throw an exception on client cancellation or disconnection.
+
+If a SharedPV or StreamPV instance has an optional attributes 'loop' then this is expected to be an event loop instance which will be used to any coroutines started.
 
 If Handler.stream() returns an iterator, then this will be iterated and the result given to Operation.push().
 TODO: distinguish between coroutine and plain iterator?
